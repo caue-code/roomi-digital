@@ -149,10 +149,14 @@ window.RoomiCalc = (function () {
   // o que era do 07-quem-calc.js e o passo 3 também precisa
   var CAMPOS = ['quartos', 'occ', 'dm', 'otas', 'comOta', 'oper', 'comOp'];
   var CANAIS = ['otas', 'oper'];
+  // vale pra qualquer idioma (16/10): com ponto e vírgula, o último é o decimal ("1.234,5" e "1,234.5"); com um
+  // separador só, seguido de 3 dígitos é milhar ("1.500" e "1,500" = 1500), e com 1 ou 2 dígitos é decimal ("18,5" e "18.5")
   function lerTexto(t0) {
     var t = String(t0).replace(/[^\d,.]/g, '');
-    if (/,/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
-    else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+    var ult = Math.max(t.lastIndexOf(','), t.lastIndexOf('.'));
+    if (/,/.test(t) && /\./.test(t)) t = t.slice(0, ult).replace(/[.,]/g, '') + '.' + t.slice(ult + 1);
+    else if (/^\d{1,3}([.,]\d{3})+$/.test(t)) t = t.replace(/[.,]/g, '');
+    else t = t.replace(',', '.');
     if (!t) return NaN;
     return parseFloat(t);
   }
@@ -352,9 +356,10 @@ if (nv) {
 
   // números grandes contam do zero (31 · +5.000 · R$ 700 mi · 24): mantém o que vem antes e depois dos dígitos
   const conta = el => {
-    const txt = el.textContent, m = txt.match(/(\d[\d.]*)/);
+    // separador de milhar com ponto (pt, es) ou vírgula (en: 5,000+)
+    const txt = el.textContent, m = txt.match(/(\d(?:[\d.,]*\d)?)/);
     if (!m) return;
-    const fim = +m[1].replace(/\./g, ''), pre = txt.slice(0, m.index), pos = txt.slice(m.index + m[1].length);
+    const fim = +m[1].replace(/[.,]/g, ''), pre = txt.slice(0, m.index), pos = txt.slice(m.index + m[1].length);
     const fmt = n => n.toLocaleString('pt-BR');
     const t0 = performance.now(), dur = 1300;
     const passo = t => { const k = Math.min(1, (t - t0) / dur); el.textContent = pre + fmt(Math.round(fim * (1 - Math.pow(1 - k, 3)))) + pos; if (k < 1) requestAnimationFrame(passo); };
@@ -607,7 +612,9 @@ if (cl) {
     let k = -1, timer = 0, visto = false, sobre = false;
     const pulsa = () => {
       ufs.forEach(p => p.classList.remove('cl-pulso'));
-      if (visto && !sobre && ufs.length) { k = (k + 1) % ufs.length; ufs[k].classList.add('cl-pulso'); }
+      // só o que está na tela entra no pulso (o inserto só do deck fica [hidden] no site)
+      const vivos = ufs.filter(p => p.getClientRects().length);
+      if (visto && !sobre && !cl.classList.contains('cl-foco') && vivos.length) { k = (k + 1) % vivos.length; vivos[k].classList.add('cl-pulso'); }
       timer = visto ? setTimeout(pulsa, 1500) : 0; // fora da tela o pulso para (volta quando o mapa reaparece)
     };
     const io = new IntersectionObserver(es => es.forEach(en => {
@@ -635,6 +642,22 @@ if (cl) {
       mapa.addEventListener('pointerleave', () => { sobre = false; alvo = { x: 0, y: 0 }; if (!raf) raf = requestAnimationFrame(anima); });
     }
   }
+
+  // logos (só no deck; no site não existem): mouse ou foco num logo acende no mapa onde ele tem hotel (data-uf).
+  // Sem movimento: com movimento reduzido só a cor muda (o CSS tira o levantar).
+  const logos = cl.querySelectorAll('.cl-logo[data-uf]');
+  const acende = el => {
+    const ufs = el ? el.dataset.uf.split(/\s+/) : [];
+    cl.classList.toggle('cl-foco', !!el);
+    cl.querySelectorAll('.cl-ufs path.cl-on').forEach(p => { p.classList.toggle('cl-alvo', ufs.includes(p.dataset.uf)); if (el) p.classList.remove('cl-pulso'); });
+    logos.forEach(l => l.classList.toggle('cl-ativo', l === el));
+  };
+  logos.forEach(l => {
+    l.addEventListener('pointerenter', () => acende(l));
+    l.addEventListener('pointerleave', () => acende(null));
+    l.addEventListener('focus', () => acende(l));
+    l.addEventListener('blur', () => acende(null));
+  });
 }
 
 })();
